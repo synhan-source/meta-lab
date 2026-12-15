@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>전자기 유도 시뮬레이션</title>
+<style>
+/* VOICE: 차분한 실험 노트, 수업 화면에 띄워도 읽히게
+   IDEA: 실험대 위 장치 + 기록계 띠지
+   PICTURE: 자석·코일·검류계가 실제로 움직이는 큰 그림
+   COLOUR and TYPE: 실험대 진녹색 바탕, 구리색 코일, 빨강·파랑 자석, Noto Sans KR
+   LAYOUT: 위 장치 그림, 아래 조작판과 예측 질문 */
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ea,#12201b);--bench:light-dark(#1f3b32,#0b1814);--ink:light-dark(#1b2420,#e9efe9);--soft:light-dark(#5a655f,#9fb0a6);--card:light-dark(#fff,#1a2b25);--cu:#c26a2e;--n:#c8372d;--s:#2f5d84;--acc:#e8a33a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Malgun Gothic',system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(26px,3.4vw,40px);line-height:1.1;margin:0 0 6px;text-wrap:balance}
+.lead{color:var(--soft);margin:0}
+.fig{position:relative;height:clamp(300px,42vw,440px);background:var(--bench);border-radius:14px;overflow:hidden;margin-top:18px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.trace{position:relative;height:120px;background:var(--card);border-radius:10px;margin-top:12px;border:1px solid light-dark(#ddd6c8,#2a3d36)}
+.trace canvas{position:absolute;inset:0;width:100%;height:100%}
+.trace span{position:absolute;left:12px;top:6px;font-size:13px;color:var(--soft)}
+.panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin-top:18px}
+.ctl{background:var(--card);border-radius:10px;padding:14px 16px;border:1px solid light-dark(#ddd6c8,#2a3d36)}
+.ctl label{display:flex;justify-content:space-between;font-weight:700}
+.ctl output{font-variant-numeric:tabular-nums;color:var(--cu)}
+input[type=range]{width:100%;height:44px;accent-color:var(--cu)}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border-radius:8px;border:2px solid var(--cu);background:transparent;color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--cu);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.read{font-size:clamp(22px,3vw,30px);font-weight:700;font-variant-numeric:tabular-nums}
+.q{margin-top:18px;background:var(--card);border-left:5px solid var(--acc);border-radius:8px;padding:14px 18px}
+.q h2{font-size:18px;margin:0 0 6px}.q ol{margin:0;padding-left:1.3em}
+.note{font-size:13px;color:var(--soft);margin-top:10px}
+@media (prefers-reduced-motion:reduce){.fig{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main class="band">
+<h1>자석을 넣고 빼면 왜 바늘이 움직일까</h1>
+<p class="lead">값을 바꾸기 전에 바늘이 어떻게 될지 먼저 예측해 보세요. 그다음 바꿔서 확인합니다.</p>
+<div class="fig" id="fig"><canvas id="cv" aria-label="자석이 코일 안으로 들어갔다 나오는 장치 그림. 검류계 바늘이 유도 전류에 따라 좌우로 움직인다."></canvas></div>
+<div class="trace"><canvas id="tr" aria-label="시간에 따른 유도 전류 기록"></canvas><span>유도 전류 기록 (시간 →)</span></div>
+<div class="panel">
+ <div class="ctl"><label for="sp">자석 속도 <output id="spo">보통</output></label><input id="sp" type="range" min="0" max="3" step="0.5" value="1.5"></div>
+ <div class="ctl"><label for="nt">코일 감은 수 <output id="nto">10회</output></label><input id="nt" type="range" min="5" max="30" step="5" value="10"></div>
+ <div class="ctl"><div style="font-weight:700">자석</div><div class="btns"><button id="flip" type="button" aria-pressed="false">극 바꾸기 (N↔S)</button><button id="run" type="button" aria-pressed="true">일시 정지</button></div></div>
+ <div class="ctl"><div style="font-weight:700">지금 유도 전류 (상대값)</div><div class="read" id="rd">0</div><div class="note" id="rdn">자석이 멈추면 0입니다.</div></div>
+</div>
+<section class="q"><h2>먼저 예측하고 바꿔 보기</h2><ol>
+<li>자석 속도를 두 배로 하면 바늘이 움직이는 폭은 어떻게 될까?</li>
+<li>코일 감은 수를 늘리면? 자석을 코일 안에서 멈추면?</li>
+<li>극을 바꾸면 들어갈 때와 나올 때 바늘 방향은 어떻게 될까?</li></ol>
+<p class="note">상대값으로 그린 교육용 모형입니다(유도 기전력 ∝ 감은 수 × 자기 선속의 변화율). 실제 실험값과 크기는 다릅니다.</p></section>
+</main>
+<script>
+{
+const cv=document.getElementById('cv'),cx=cv.getContext('2d');
+const tr=document.getElementById('tr'),tx=tr.getContext('2d');
+const sp=document.getElementById('sp'),nt=document.getElementById('nt');
+const spo=document.getElementById('spo'),nto=document.getElementById('nto');
+const rd=document.getElementById('rd'),rdn=document.getElementById('rdn');
+const flipB=document.getElementById('flip'),runB=document.getElementById('run');
+const names={0:'멈춤',0.5:'아주 느림',1:'느림',1.5:'보통',2:'빠름',2.5:'더 빠름',3:'아주 빠름'};
+let pole=1,running=true,phase=0,last=performance.now(),hist=[],needle=0,W=0,H=0,TW=0,TH=0,dpr=1;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function size(){dpr=window.devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);TW=tr.clientWidth;TH=tr.clientHeight;tr.width=TW*dpr;tr.height=TH*dpr;tx.setTransform(dpr,0,0,dpr,0,0)}
+const ro=new ResizeObserver(size);ro.observe(cv);ro.observe(tr);size();
+// geometry in fractions of width
+const flux=(u)=>1/(1+((u-0.67)/0.10)**2); // u = magnet tip position (0..1 of width)
+function pos(ph){return 0.25+0.42*(0.5-0.5*Math.cos(ph))} // tip moves 0.25 -> 0.67 (coil centre) and back
+function draw(emf){
+ cx.clearRect(0,0,W,H);
+ const y=H*0.42,ch=H*0.34,coilL=W*0.54,coilR=W*0.80,N=+nt.value;
+ // bench line
+ cx.fillStyle='rgba(255,255,255,.06)';cx.fillRect(0,H*0.78,W,H*0.22);
+ // back of coil
+ const turns=Math.min(N,30),step=(coilR-coilL)/turns;
+ cx.lineWidth=Math.max(2,W/400);cx.strokeStyle='#8f4a1f';
+ for(let i=0;i<turns;i++){const x=coilL+step*(i+.5);cx.beginPath();cx.ellipse(x,y,step*0.45,ch/2,0,Math.PI/2,Math.PI*1.5);cx.stroke()}
+ // magnet
+ const tip=pos(phase)*W,mw=W*0.22,mh=ch*0.42,mx=tip-mw;
+ const lead=pole>0?'N':'S',tail=pole>0?'S':'N',lc=pole>0?'#c8372d':'#2f5d84',tc=pole>0?'#2f5d84':'#c8372d';
+ cx.fillStyle='rgba(0,0,0,.25)';cx.fillRect(mx+6,y-mh/2+8,mw,mh);
+ cx.fillStyle=tc;cx.fillRect(mx,y-mh/2,mw/2,mh);cx.fillStyle=lc;cx.fillRect(mx+mw/2,y-mh/2,mw/2,mh);
+ cx.fillStyle='rgba(255,255,255,.18)';cx.fillRect(mx,y-mh/2,mw,mh*0.18);
+ cx.fillStyle='#fff';cx.font=`700 ${Math.max(16,mh*0.5)}px 'Malgun Gothic',sans-serif`;cx.textAlign='center';cx.textBaseline='middle';
+ cx.fillText(tail,mx+mw/4,y);cx.fillText(lead,mx+mw*3/4,y);
+ // front of coil
+ cx.strokeStyle='#d98a4e';
+ for(let i=0;i<turns;i++){const x=coilL+step*(i+.5);cx.beginPath();cx.ellipse(x,y,step*0.45,ch/2,0,-Math.PI/2,Math.PI/2);cx.stroke()}
+ // wires to galvanometer
+ const gx=(coilL+coilR)/2,gy=H*0.80,gr=Math.min(W,H)*0.11;
+ cx.strokeStyle='#d98a4e';cx.lineWidth=Math.max(3,W/300);
+ cx.beginPath();cx.moveTo(coilL,y+ch/2);cx.lineTo(coilL,gy);cx.lineTo(gx-gr,gy);cx.moveTo(coilR,y+ch/2);cx.lineTo(coilR,gy);cx.lineTo(gx+gr,gy);cx.stroke();
+ // galvanometer
+ cx.fillStyle='#f7f3ea';cx.beginPath();cx.arc(gx,gy,gr,0,Math.PI*2);cx.fill();
+ cx.strokeStyle='#1b2420';cx.lineWidth=3;cx.stroke();
+ cx.lineWidth=2;for(let k=-4;k<=4;k++){const a=-Math.PI/2+k*0.15;cx.beginPath();cx.moveTo(gx+Math.cos(a)*gr*0.78,gy+Math.sin(a)*gr*0.78);cx.lineTo(gx+Math.cos(a)*gr*0.9,gy+Math.sin(a)*gr*0.9);cx.stroke()}
+ const ang=-Math.PI/2+Math.max(-1.1,Math.min(1.1,needle*0.22));
+ cx.strokeStyle='#c8372d';cx.lineWidth=4;cx.beginPath();cx.moveTo(gx,gy);cx.lineTo(gx+Math.cos(ang)*gr*0.85,gy+Math.sin(ang)*gr*0.85);cx.stroke();
+ cx.fillStyle='#1b2420';cx.beginPath();cx.arc(gx,gy,5,0,Math.PI*2);cx.fill();
+ cx.font=`700 ${Math.max(14,gr*0.32)}px 'Malgun Gothic',sans-serif`;cx.fillText('G',gx,gy+gr*0.45);
+ // label
+ cx.fillStyle='rgba(255,255,255,.85)';cx.textAlign='left';cx.font=`700 ${Math.max(14,W/48)}px 'Malgun Gothic',sans-serif`;
+ const v=Math.sin(phase),state=!running||+sp.value===0?'자석이 멈춤: 자기장 변화 없음':(v>0?'자석이 들어가는 중':'자석이 나오는 중');
+ cx.fillText(state,W*0.04,H*0.1);
+}
+function drawTrace(){
+ tx.clearRect(0,0,TW,TH);const mid=TH/2;
+ tx.strokeStyle='rgba(128,128,128,.35)';tx.lineWidth=1;tx.beginPath();tx.moveTo(0,mid);tx.lineTo(TW,mid);tx.stroke();
+ tx.strokeStyle='#c26a2e';tx.lineWidth=2.5;tx.beginPath();
+ hist.forEach((e,i)=>{const x=TW-(hist.length-1-i)*2,yy=mid-Math.max(-1,Math.min(1,e/5))*(mid-14);i?tx.lineTo(x,yy):tx.moveTo(x,yy)});tx.stroke();
+}
+function tick(now){
+ const dt=Math.min(0.05,(now-last)/1000);last=now;
+ const s=+sp.value,N=+nt.value;let emf=0;
+ if(running&&s>0){const p0=pos(phase);phase+=dt*s*1.6;const p1=pos(phase);emf=-pole*N*(flux(p1)-flux(p0))/dt*0.045}
+ needle+=(emf-needle)*Math.min(1,dt*12);
+ hist.push(needle);if(hist.length>Math.ceil(TW/2)+2)hist.shift();
+ rd.textContent=(Math.abs(needle)<0.05?0:needle).toFixed(1);
+ rdn.textContent=Math.abs(needle)<0.05?'자기장 변화가 없으면 0입니다.':(needle>0?'바늘이 오른쪽으로':'바늘이 왼쪽으로');
+ draw(emf);drawTrace();requestAnimationFrame(tick);
+}
+sp.addEventListener('input',()=>{spo.textContent=names[sp.value]});
+nt.addEventListener('input',()=>{nto.textContent=nt.value+'회'});
+flipB.addEventListener('click',()=>{pole=-pole;flipB.setAttribute('aria-pressed',pole<0)});
+runB.addEventListener('click',()=>{running=!running;runB.setAttribute('aria-pressed',running);runB.textContent=running?'일시 정지':'다시 시작'});
+if(reduce){running=false;runB.setAttribute('aria-pressed','false');runB.textContent='다시 시작'}
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
